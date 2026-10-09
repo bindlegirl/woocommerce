@@ -142,7 +142,7 @@ For private stores:
 
 - Not intended for third-party extension
 - Removing/changing store state is NOT a breaking change
-- `assets/js/base/stores/woocommerce/` contains cart, product-data, products stores
+- `assets/js/base/stores/woocommerce/` contains the `woocommerce` store (cart in `cart.ts`; product data in `index.ts`, the `@woocommerce/stores/woocommerce` module) and the `woocommerce/products` and `woocommerce/shopper-lists` stores; see its `README.md`
 - Cart store uses mutation batching for performance
 
 ### IntegrationRegistry (Extension API)

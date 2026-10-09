@@ -1,10 +1,11 @@
 # WooCommerce Interactivity API stores
 
-This folder contains the Interactivity API (iAPI) stores that WooCommerce blocks use on the frontend. All stores here are **locked** (`lock: true`) and private by design — they are not intended for third-party extension, and removing or changing their state is **not** a breaking change. See the "Interactivity API Stores" section in `client/blocks/CLAUDE.md` and the [WordPress Private Stores reference](https://developer.wordpress.org/block-editor/reference-guides/interactivity-api/api-reference#private-stores).
+This folder contains the Interactivity API (iAPI) stores that WooCommerce blocks use on the frontend. All stores here are **locked** with the shared private-store lock string (`universalLock`) and private by design — they are not intended for third-party extension, and removing or changing their state is **not** a breaking change. See the "Interactivity API Stores" section in `client/blocks/CLAUDE.md` and the [WordPress Private Stores reference](https://developer.wordpress.org/block-editor/reference-guides/interactivity-api/api-reference#private-stores).
 
 Stores in this folder:
 
 -   [`woocommerce/products`](#woocommerceproducts-store) — server-populated cache of product and variation data in Store API format.
+-   [`woocommerce` product data](#woocommerce-store-product-data) — the same product and variation data on the `woocommerce` store, registered by the `@woocommerce/stores/woocommerce` module (`index.ts`) without the cart or products modules.
 -   [`woocommerce/cart`](#woocommercecart-store) — cart state and actions (with mutation batching for performance). `addCartItem` resolves with a structured per-call outcome (`AddCartItemOutcome`) instead of `void`, and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
 
 ---
@@ -79,6 +80,8 @@ All loaders require a consent statement (they are experimental APIs). The litera
 ```
 
 Loaders are idempotent — calling them multiple times for the same ID (or the same variation parent) is cheap.
+
+Each loader also writes the same `products` / `productVariations` entries into the `woocommerce` store — see [`woocommerce` store: product data](#woocommerce-store-product-data).
 
 #### Load a single product
 
@@ -231,7 +234,78 @@ For variable products, `findProduct` returns `null` when no variation matches th
 -   **`data-wp-context` sets local context.** Use it whenever the same block type can appear multiple times on a page for different products.
 -   **Local context beats state.** If a block is wrapped in a `data-wp-context="woocommerce/products::{ ... }"` element, its `productId` / `variationId` override any globally-set values for descendants of that element. See `test/products.test.ts` for the exact precedence rules — notably, a context that has `productId` but no `variationId` key does **not** fall back to the global `variationId`.
 -   **Keep the consent string in sync.** The literal string is defined in `ProductsStore::$consent_statement` (PHP) and `universalLock` (JS). They are intentionally different (loaders vs. store lock); copy-paste from this README or the source files.
--   **Do not extend this store from third-party code.** It is `lock: true` and private by design; anything here can change or disappear without notice.
+-   **Do not extend this store from third-party code.** It is locked and private by design; anything here can change or disappear without notice.
+
+---
+
+## `woocommerce` store: product data
+
+The `woocommerce` store — the namespace the cart module also registers — holds the same product and variation data as `woocommerce/products`, under the same keys. It has only the raw data: the selection state (`productId` / `variationId`), the derived getters (`productInContext` and friends) and `findProduct` exist on `woocommerce/products` alone, and the blocks that read product data read it from that store. Each loaded product and variation is carried in both stores on the page.
+
+**Source files:**
+
+-   JS: `plugins/woocommerce/client/blocks/assets/js/base/stores/woocommerce/index.ts` (the `@woocommerce/stores/woocommerce` script module)
+-   PHP: `plugins/woocommerce/src/Blocks/SharedStores/ProductsStore.php` (the same loaders as `woocommerce/products`)
+-   Behavioral tests: `plugins/woocommerce/client/blocks/assets/js/base/stores/woocommerce/test/index.test.ts`, `plugins/woocommerce/tests/php/src/Blocks/SharedStores/ProductsStore.php`, `plugins/woocommerce/tests/e2e/tests/blocks/woocommerce-store/product-data.block_theme.spec.ts`
+
+### State reference
+
+| Property            | Type                                  | Origin             | Notes                                                           |
+| ------------------- | ------------------------------------- | ------------------ | --------------------------------------------------------------- |
+| `products`          | `Record<number, ProductResponseItem>` | Populated from PHP | Keyed by product ID. Same value as in `woocommerce/products`.   |
+| `productVariations` | `Record<number, ProductResponseItem>` | Populated from PHP | Keyed by variation ID. Same value as in `woocommerce/products`. |
+
+### Populating state (PHP)
+
+There is nothing extra to call. The [`woocommerce/products` loaders](#populating-state-php) — the `wc_interactivity_api_load_*` functions, and `ProductsStore::load_*` called directly — write every entry into both namespaces in the same call, under the same key and with the same value:
+
+-   An ID with no product gets the same entry in both stores.
+-   A loader that finds no variations or no purchasable children writes to neither, and neither does a repeated call the loader skips (a product, or a variation parent, already loaded in the request).
+-   Data written into `woocommerce/products` state any other way (for example, a direct `wp_interactivity_state( 'woocommerce/products', … )` call) is **not** copied into `woocommerce`.
+
+### Reading product data in a block
+
+#### From PHP / directives (SSR)
+
+Bind to a product field by ID on the `woocommerce` namespace. The binding resolves during server render whenever the loader for that ID ran earlier in the same request:
+
+```php
+wc_interactivity_api_load_product( $consent, $product_id );
+
+$html = sprintf(
+    '<div data-wp-interactive="woocommerce"><span data-wp-text="state.products.%d.sku"></span></div>',
+    $product_id
+);
+```
+
+There is no "current product" getter on this store; for that, bind to `woocommerce/products` (`state.productInContext.*`).
+
+#### From JS (client)
+
+Import `@woocommerce/stores/woocommerce` for its side effects and reference the store with the `WooCommerceStore` type (the state alone is `WooCommerceStoreProductState`):
+
+```ts
+import { store } from '@wordpress/interactivity';
+import '@woocommerce/stores/woocommerce';
+import type { WooCommerceStore } from '@woocommerce/stores/woocommerce';
+
+// Stores are locked to prevent 3PD usage until the API is stable.
+const universalLock =
+	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
+
+const { state } = store< WooCommerceStore >(
+	'woocommerce',
+	{},
+	{ lock: universalLock }
+);
+
+const product = state.products[ productId ];
+const variation = state.productVariations[ variationId ];
+```
+
+-   **The module depends only on `@wordpress/interactivity`.** Importing it loads neither `@woocommerce/stores/woocommerce/cart` nor `@woocommerce/stores/woocommerce/products`. No core block imports it, so it is on a page only when a view module imports it.
+-   **It registers `{}` defaults.** On a page where no loader ran, `state.products` and `state.productVariations` read as empty objects. When no module on the page imports it and no loader ran, they are `undefined` — the same as `woocommerce/products` when its module is not loaded.
+-   **Client state comes from the server.** The defaults never overwrite hydrated data. Products a loader adds on a page reached by client-side navigation (for example, Product Collection pagination) are merged into both stores.
 
 ---
 
