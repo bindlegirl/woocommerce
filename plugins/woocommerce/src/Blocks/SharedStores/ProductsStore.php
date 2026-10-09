@@ -8,12 +8,14 @@ use Automattic\WooCommerce\Blocks\Package;
 use InvalidArgumentException;
 
 /**
- * Shared store that hydrates the `woocommerce/products` Interactivity API
- * store with product and variation data in Store API format.
+ * Shared store that hydrates the `woocommerce/products` and `woocommerce`
+ * Interactivity API stores with product and variation data in Store API
+ * format.
  *
- * The store exposes two planes:
- * - Raw data (`products`, `productVariations`) populated by the `load_*`
- *   methods below, each keyed by ID.
+ * The `load_*` methods write the raw data (`products`, `productVariations`),
+ * each keyed by ID, into the state of both namespaces, with the same value
+ * under the same key. The getters and the selection state stay on
+ * `woocommerce/products`:
  * - Selection (`productId`, `variationId`) — set by callers via
  *   `wp_interactivity_state` (global) or `data-wp-context` (per-element) —
  *   plus the derived getters (`mainProductInContext`,
@@ -45,6 +47,14 @@ class ProductsStore {
 	 * @var string
 	 */
 	private static string $store_namespace = 'woocommerce/products';
+
+	/**
+	 * The namespace of the base WooCommerce store, which receives the same
+	 * product and variation data as the store above.
+	 *
+	 * @var string
+	 */
+	private static string $base_store_namespace = 'woocommerce';
 
 	/**
 	 * Products that have been loaded into state.
@@ -87,6 +97,18 @@ class ProductsStore {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Write product or variation data into the state of both namespaces.
+	 *
+	 * @param string $key  The state key to write, `products` or `productVariations`.
+	 * @param array  $data The entries to write, keyed by ID.
+	 * @return void
+	 */
+	private static function seed_state( string $key, array $data ): void {
+		wp_interactivity_state( self::$store_namespace, array( $key => $data ) );
+		wp_interactivity_state( self::$base_store_namespace, array( $key => $data ) );
 	}
 
 	/**
@@ -176,10 +198,7 @@ class ProductsStore {
 
 		self::$products[ $product_id ] = $response['body'] ?? array();
 		self::register_getters();
-		wp_interactivity_state(
-			self::$store_namespace,
-			array( 'products' => array( $product_id => self::$products[ $product_id ] ) )
-		);
+		self::seed_state( 'products', array( $product_id => self::$products[ $product_id ] ) );
 
 		return self::$products[ $product_id ];
 	}
@@ -233,10 +252,7 @@ class ProductsStore {
 		$keyed_products = array_column( $purchasable_products, null, 'id' );
 		self::$products = array_replace( self::$products, $keyed_products );
 		self::register_getters();
-		wp_interactivity_state(
-			self::$store_namespace,
-			array( 'products' => $keyed_products )
-		);
+		self::seed_state( 'products', $keyed_products );
 
 		return $keyed_products;
 	}
@@ -273,10 +289,7 @@ class ProductsStore {
 		$keyed_variations         = array_column( $response['body'], null, 'id' );
 		self::$product_variations = array_replace( self::$product_variations, $keyed_variations );
 		self::register_getters();
-		wp_interactivity_state(
-			self::$store_namespace,
-			array( 'productVariations' => $keyed_variations )
-		);
+		self::seed_state( 'productVariations', $keyed_variations );
 
 		return $keyed_variations;
 	}

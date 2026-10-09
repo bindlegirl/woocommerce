@@ -8,6 +8,8 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductsStore as TestedProductsStore;
 use WC_Helper_Product;
 use WC_Product_Grouped;
+use WC_Product_Simple;
+use WC_Product_Variable;
 
 /**
  * Tests for the ProductsStore shared store.
@@ -27,6 +29,13 @@ class ProductsStore extends \WC_Unit_Test_Case {
 	 * @var string
 	 */
 	protected $store_namespace = 'woocommerce/products';
+
+	/**
+	 * The base WooCommerce Interactivity API store namespace under test.
+	 *
+	 * @var string
+	 */
+	protected $base_store_namespace = 'woocommerce';
 
 	/**
 	 * Captured original Hydration registry entry for restoration in tearDown.
@@ -422,6 +431,194 @@ class ProductsStore extends \WC_Unit_Test_Case {
 		$this->assertSame( $product->get_name(), $resolved['name'] );
 
 		$product->delete( true );
+	}
+
+	/**
+	 * @testdox wc_interactivity_api_load_product() seeds the same product into the woocommerce store as into woocommerce/products and the Store API body.
+	 */
+	public function test_load_product_seeds_woocommerce_store(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$id      = $product->get_id();
+
+		$result = wc_interactivity_api_load_product( $this->consent, $id );
+
+		$base     = wp_interactivity_state( $this->base_store_namespace );
+		$products = wp_interactivity_state( $this->store_namespace );
+		$expected = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/products/' . $id )['body'];
+
+		$this->assertArrayHasKey( $id, $base['products'] );
+		$this->assertSame( $products['products'][ $id ], $base['products'][ $id ] );
+		$this->assertEquals( $expected, $base['products'][ $id ] );
+		$this->assertSame( $result, $base['products'][ $id ] );
+
+		$product->delete( true );
+	}
+
+	/**
+	 * @testdox ProductsStore::load_product() seeds the woocommerce store with the product it seeds into woocommerce/products.
+	 */
+	public function test_store_load_product_seeds_woocommerce_store(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$id      = $product->get_id();
+
+		TestedProductsStore::load_product( $this->consent, $id );
+
+		$this->assert_namespaces_agree();
+		$this->assertSame( $product->get_name(), wp_interactivity_state( $this->base_store_namespace )['products'][ $id ]['name'] );
+
+		$product->delete( true );
+	}
+
+	/**
+	 * @testdox wc_interactivity_api_load_variations() seeds every variation into the woocommerce store, keyed by ID.
+	 */
+	public function test_load_variations_seeds_woocommerce_store(): void {
+		$product       = WC_Helper_Product::create_variation_product();
+		$variation_ids = $product->get_children();
+
+		$result = wc_interactivity_api_load_variations( $this->consent, $product->get_id() );
+
+		$base       = wp_interactivity_state( $this->base_store_namespace );
+		$namespaced = wp_interactivity_state( $this->store_namespace );
+
+		$this->assertNotEmpty( $variation_ids );
+		$this->assertEqualsCanonicalizing( $variation_ids, array_keys( $base['productVariations'] ) );
+		foreach ( $variation_ids as $variation_id ) {
+			$this->assertSame( $namespaced['productVariations'][ $variation_id ], $base['productVariations'][ $variation_id ] );
+			$this->assertSame( $result[ $variation_id ], $base['productVariations'][ $variation_id ] );
+		}
+
+		$product->delete( true );
+	}
+
+	/**
+	 * @testdox wc_interactivity_api_load_purchasable_child_products() seeds exactly the purchasable children into the woocommerce store.
+	 */
+	public function test_load_purchasable_child_products_seeds_woocommerce_store(): void {
+		$purchasable     = WC_Helper_Product::create_simple_product();
+		$non_purchasable = new WC_Product_Simple();
+		$non_purchasable->set_name( 'Not Purchasable' );
+		$non_purchasable->set_status( 'publish' );
+		$non_purchasable->save();
+
+		$grouped = new WC_Product_Grouped();
+		$grouped->set_name( 'Grouped With Mixed Children' );
+		$grouped->set_children( array( $purchasable->get_id(), $non_purchasable->get_id() ) );
+		$grouped->save();
+
+		$result = wc_interactivity_api_load_purchasable_child_products( $this->consent, $grouped->get_id() );
+
+		$base       = wp_interactivity_state( $this->base_store_namespace );
+		$namespaced = wp_interactivity_state( $this->store_namespace );
+
+		$this->assertSame( array( $purchasable->get_id() ), array_keys( $base['products'] ) );
+		$this->assertSame( $namespaced['products'][ $purchasable->get_id() ], $base['products'][ $purchasable->get_id() ] );
+		$this->assertSame( $result, $base['products'] );
+
+		$grouped->delete( true );
+		$purchasable->delete( true );
+		$non_purchasable->delete( true );
+	}
+
+	/**
+	 * @testdox The woocommerce store matches woocommerce/products for a missing product and for a variable product without variations.
+	 */
+	public function test_loaders_keep_woocommerce_store_in_step_when_nothing_is_found(): void {
+		$variable = new WC_Product_Variable();
+		$variable->set_name( 'Variable Without Variations' );
+		$variable->save();
+
+		wc_interactivity_api_load_product( $this->consent, 999999999 );
+		wc_interactivity_api_load_variations( $this->consent, $variable->get_id() );
+
+		$this->assert_namespaces_agree();
+		$this->assertSame( array(), wp_interactivity_state( $this->base_store_namespace )['productVariations'] ?? array() );
+
+		$variable->delete( true );
+	}
+
+	/**
+	 * @testdox Memoized loader calls write nothing more to the woocommerce store than to woocommerce/products.
+	 */
+	public function test_memoized_loader_calls_keep_woocommerce_store_in_step(): void {
+		$product   = WC_Helper_Product::create_simple_product();
+		$variable  = WC_Helper_Product::create_variation_product();
+		$other     = WC_Helper_Product::create_simple_product();
+		$fake_body = array(
+			'body' => array(
+				'id'   => $product->get_id(),
+				'name' => 'Fake Product',
+			),
+		);
+
+		TestedProductsStore::load_product( $this->consent, $product->get_id() );
+		TestedProductsStore::load_variations( $this->consent, $variable->get_id() );
+
+		$this->inject_hydration( $this->create_counting_hydration( $fake_body ) );
+		TestedProductsStore::load_product( $this->consent, $product->get_id() );
+		TestedProductsStore::load_variations( $this->consent, $variable->get_id() );
+
+		$this->assert_namespaces_agree();
+		$this->assertNotSame( 'Fake Product', wp_interactivity_state( $this->base_store_namespace )['products'][ $product->get_id() ]['name'] );
+		$this->assertArrayNotHasKey( $other->get_id(), wp_interactivity_state( $this->base_store_namespace )['products'] );
+
+		$product->delete( true );
+		$variable->delete( true );
+		$other->delete( true );
+	}
+
+	/**
+	 * @testdox A data-wp-text binding on the woocommerce namespace renders the SKU of a loaded product.
+	 */
+	public function test_woocommerce_binding_renders_loaded_product_sku(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$id      = $product->get_id();
+
+		wc_interactivity_api_load_product( $this->consent, $id );
+
+		$html = wp_interactivity_process_directives(
+			'<div data-wp-interactive="woocommerce"><span data-wp-text="state.products.' . $id . '.sku"></span></div>'
+		);
+
+		$this->assertStringContainsString( '>' . $product->get_sku() . '</span>', $html );
+		$this->assertNotSame( '', $product->get_sku() );
+
+		$product->delete( true );
+	}
+
+	/**
+	 * @testdox The woocommerce/products store keeps its data, getters and selection state after loading.
+	 */
+	public function test_products_namespace_keeps_its_shape(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$id      = $product->get_id();
+
+		wp_interactivity_state( $this->store_namespace, array( 'productId' => $id ) );
+		TestedProductsStore::load_product( $this->consent, $id );
+
+		$state = wp_interactivity_state( $this->store_namespace );
+
+		$this->assertSame( array( $id ), array_keys( $state['products'] ) );
+		$this->assertSame( $id, $state['productId'] );
+		$this->assertInstanceOf( \Closure::class, $state['mainProductInContext'] );
+		$this->assertInstanceOf( \Closure::class, $state['productVariationInContext'] );
+		$this->assertInstanceOf( \Closure::class, $state['productInContext'] );
+		$this->assertArrayNotHasKey( 'cart', $state );
+
+		$product->delete( true );
+	}
+
+	/**
+	 * Assert the products and productVariations entries of the woocommerce
+	 * store equal those of woocommerce/products.
+	 */
+	private function assert_namespaces_agree(): void {
+		$base       = wp_interactivity_state( $this->base_store_namespace );
+		$namespaced = wp_interactivity_state( $this->store_namespace );
+
+		foreach ( array( 'products', 'productVariations' ) as $key ) {
+			$this->assertSame( $namespaced[ $key ] ?? null, $base[ $key ] ?? null, "The {$key} entries should be equal in both namespaces." );
+		}
 	}
 
 	/**
