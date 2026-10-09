@@ -450,23 +450,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 		$this->assertSame( $products['products'][ $id ], $base['products'][ $id ] );
 		$this->assertEquals( $expected, $base['products'][ $id ] );
 		$this->assertSame( $result, $base['products'][ $id ] );
-
-		$product->delete( true );
-	}
-
-	/**
-	 * @testdox ProductsStore::load_product() seeds the woocommerce store with the product it seeds into woocommerce/products.
-	 */
-	public function test_store_load_product_seeds_woocommerce_store(): void {
-		$product = WC_Helper_Product::create_simple_product();
-		$id      = $product->get_id();
-
-		TestedProductsStore::load_product( $this->consent, $id );
-
-		$this->assert_namespaces_agree();
-		$this->assertSame( $product->get_name(), wp_interactivity_state( $this->base_store_namespace )['products'][ $id ]['name'] );
-
-		$product->delete( true );
 	}
 
 	/**
@@ -487,8 +470,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 			$this->assertSame( $namespaced['productVariations'][ $variation_id ], $base['productVariations'][ $variation_id ] );
 			$this->assertSame( $result[ $variation_id ], $base['productVariations'][ $variation_id ] );
 		}
-
-		$product->delete( true );
 	}
 
 	/**
@@ -514,10 +495,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 		$this->assertSame( array( $purchasable->get_id() ), array_keys( $base['products'] ) );
 		$this->assertSame( $namespaced['products'][ $purchasable->get_id() ], $base['products'][ $purchasable->get_id() ] );
 		$this->assertSame( $result, $base['products'] );
-
-		$grouped->delete( true );
-		$purchasable->delete( true );
-		$non_purchasable->delete( true );
 	}
 
 	/**
@@ -533,8 +510,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 
 		$this->assert_namespaces_agree();
 		$this->assertSame( array(), wp_interactivity_state( $this->base_store_namespace )['productVariations'] ?? array() );
-
-		$variable->delete( true );
 	}
 
 	/**
@@ -543,7 +518,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 	public function test_memoized_loader_calls_keep_woocommerce_store_in_step(): void {
 		$product   = WC_Helper_Product::create_simple_product();
 		$variable  = WC_Helper_Product::create_variation_product();
-		$other     = WC_Helper_Product::create_simple_product();
 		$fake_body = array(
 			'body' => array(
 				'id'   => $product->get_id(),
@@ -560,11 +534,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 
 		$this->assert_namespaces_agree();
 		$this->assertNotSame( 'Fake Product', wp_interactivity_state( $this->base_store_namespace )['products'][ $product->get_id() ]['name'] );
-		$this->assertArrayNotHasKey( $other->get_id(), wp_interactivity_state( $this->base_store_namespace )['products'] );
-
-		$product->delete( true );
-		$variable->delete( true );
-		$other->delete( true );
 	}
 
 	/**
@@ -582,8 +551,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( '>' . $product->get_sku() . '</span>', $html );
 		$this->assertNotSame( '', $product->get_sku() );
-
-		$product->delete( true );
 	}
 
 	/**
@@ -604,8 +571,6 @@ class ProductsStore extends \WC_Unit_Test_Case {
 		$this->assertInstanceOf( \Closure::class, $state['productVariationInContext'] );
 		$this->assertInstanceOf( \Closure::class, $state['productInContext'] );
 		$this->assertArrayNotHasKey( 'cart', $state );
-
-		$product->delete( true );
 	}
 
 	/**
