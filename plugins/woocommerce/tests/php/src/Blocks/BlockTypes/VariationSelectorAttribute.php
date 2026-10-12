@@ -7,8 +7,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\BlockTypeRegistryTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsVariationSelectorAttributeMock;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsVariationSelectorAttributeNameMock;
+use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsMocks;
 use WC_Unit_Test_Case;
 
 /**
@@ -24,9 +23,9 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 		parent::setUp();
 
 		$this->replace_block_types(
-			array(
-				'woocommerce/add-to-cart-with-options-variation-selector-attribute' => AddToCartWithOptionsVariationSelectorAttributeMock::class,
-				'woocommerce/add-to-cart-with-options-variation-selector-attribute-name' => AddToCartWithOptionsVariationSelectorAttributeNameMock::class,
+			AddToCartWithOptionsMocks::get_mock_classes(
+				'add-to-cart-with-options-variation-selector-attribute',
+				'add-to-cart-with-options-variation-selector-attribute-name'
 			)
 		);
 	}

@@ -7,11 +7,7 @@ use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\ProductPageIntegration;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\BlockTypeRegistryTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsMock;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsQuantitySelectorMock;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsVariationSelectorMock;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsVariationSelectorAttributeMock;
-use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsVariationSelectorAttributeNameMock;
+use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsMocks;
 use Automattic\WooCommerce\Tests\Internal\StockNotifications\StockNotificationsFeatureTrait;
 use WC_Unit_Test_Case;
 
@@ -38,12 +34,12 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 
 		// The blocks are not registered on `init`, because `init` runs with a classic theme.
 		$this->replace_block_types(
-			array(
-				'woocommerce/add-to-cart-with-options' => AddToCartWithOptionsMock::class,
-				'woocommerce/add-to-cart-with-options-quantity-selector' => AddToCartWithOptionsQuantitySelectorMock::class,
-				'woocommerce/add-to-cart-with-options-variation-selector' => AddToCartWithOptionsVariationSelectorMock::class,
-				'woocommerce/add-to-cart-with-options-variation-selector-attribute' => AddToCartWithOptionsVariationSelectorAttributeMock::class,
-				'woocommerce/add-to-cart-with-options-variation-selector-attribute-name' => AddToCartWithOptionsVariationSelectorAttributeNameMock::class,
+			AddToCartWithOptionsMocks::get_mock_classes(
+				'add-to-cart-with-options',
+				'add-to-cart-with-options-quantity-selector',
+				'add-to-cart-with-options-variation-selector',
+				'add-to-cart-with-options-variation-selector-attribute',
+				'add-to-cart-with-options-variation-selector-attribute-name'
 			)
 		);
 
