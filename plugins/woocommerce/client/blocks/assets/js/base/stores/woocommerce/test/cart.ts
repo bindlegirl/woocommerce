@@ -22,27 +22,62 @@ const mockState = {
 
 jest.mock(
 	'@wordpress/interactivity',
-	() => ( {
-		getConfig: jest.fn(),
-		store: jest.fn( ( _name, definition ) => {
-			// The cart store calls `store()` twice: once to read `state` and
-			// once to register `actions`. Merge the definition's `state`
-			// descriptors (e.g. the `findItemInCart` selector) onto the shared
-			// mock state so the real selector runs against seeded cart lines,
-			// and carry the action generators through both calls.
-			if ( definition?.state ) {
-				Object.defineProperties(
-					mockState,
-					Object.getOwnPropertyDescriptors( definition.state )
-				);
-			}
-			mockRegisteredStore = {
-				state: mockState,
-				actions: definition?.actions ?? mockRegisteredStore?.actions,
-			} as MockStore;
-			return mockRegisteredStore;
-		} ),
-	} ),
+	() => {
+		// Every `store()` call in one load of the cart module returns that
+		// namespace's one store object, and each call merges the members it
+		// registers into it, replacing any earlier registration of the same
+		// member. The `woocommerce` state is the shared, seeded `mockState`, so
+		// the real selector runs against seeded cart lines. Calling an action
+		// returns what its generator function returns.
+		//
+		// The mocked module outlives `jest.isolateModules`, so a load is told
+		// apart by its calls: once a store has had actions registered, the next
+		// call that registers none belongs to the next load, which gets a new
+		// actions object.
+		const mockStores: Record< string, MockStore > = {};
+		const mockRegisteredNamespaces = new Set< string >();
+		return {
+			getConfig: jest.fn(),
+			store: jest.fn(
+				(
+					name: string,
+					definition?: { state?: object; actions?: object }
+				) => {
+					if (
+						! mockStores[ name ] ||
+						( mockRegisteredNamespaces.has( name ) &&
+							! definition?.actions )
+					) {
+						mockRegisteredNamespaces.delete( name );
+						mockStores[ name ] = {
+							state: name === 'woocommerce' ? mockState : {},
+							actions: {},
+						} as MockStore;
+					}
+					const registered = mockStores[ name ];
+					if ( definition?.state ) {
+						Object.defineProperties(
+							registered.state,
+							Object.getOwnPropertyDescriptors( definition.state )
+						);
+					}
+					if ( definition?.actions ) {
+						mockRegisteredNamespaces.add( name );
+						Object.defineProperties(
+							registered.actions,
+							Object.getOwnPropertyDescriptors(
+								definition.actions
+							)
+						);
+					}
+					if ( name === 'woocommerce' ) {
+						mockRegisteredStore = registered;
+					}
+					return registered;
+				}
+			),
+		};
+	},
 	{ virtual: true }
 );
 
