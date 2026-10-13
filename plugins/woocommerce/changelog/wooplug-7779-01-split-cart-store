@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Split the cart store's code into separate files; no change for merchants.
+
+
